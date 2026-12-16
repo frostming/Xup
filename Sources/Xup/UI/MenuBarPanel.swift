@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// §5.2 菜单栏面板，宽 320，四态：有更新 / 全部最新 / 检查中 / 更新中。
+/// §5.2 菜单栏面板，宽 320。照 macOS 26 系统菜单（Wi-Fi / 蓝牙）的样式：
+/// 两行摘要 → 待更新列表 → 操作行 → 退出。所有行共用同一套边距与悬停高亮，图标列与文字列上下对齐。
 struct MenuBarPanel: View {
     @EnvironmentObject private var center: UpdateCenter
     @EnvironmentObject private var history: UpdateHistory
@@ -9,14 +10,19 @@ struct MenuBarPanel: View {
     @EnvironmentObject private var scheduler: Scheduler
     @EnvironmentObject private var ui: UIState
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
+
+    private static let maxRows = 8
 
     private var actionable: [UpdateItem] { center.items(for: nil).filter(\.isActionable) }
-    /// 待安装置顶，其后是可更新（`items(for:)` 已按此排序）。
-    private var outdated: [UpdateItem] { center.items(for: nil).filter { $0.status.isOutdated || $0.status.isStaged } }
-    private var stagedCount: Int { outdated.filter { $0.status.isStaged }.count }
+    /// 待安装置顶，其后是可更新，再后是正在更新的（`items(for:)` 已按此排序）。
+    private var listed: [UpdateItem] {
+        center.items(for: nil).filter { $0.status.isOutdated || $0.status.isStaged || $0.status == .updating }
+    }
+    private var stagedCount: Int { listed.filter { $0.status.isStaged }.count }
+    private var outdatedCount: Int { listed.filter { $0.status.isOutdated }.count }
     private var pendingAuto: Int { scheduler.pendingAutoIDs.count }
     private var isUpdating: Bool { !center.updatingIDs.isEmpty }
+    private var isBusy: Bool { isUpdating || center.isChecking }
     private var failedCount: Int { center.items.filter(\.isFailed).count }
     /// §13.5 (4)：没有选择任何要跟踪的软件。
     private var nothingTracked: Bool {
@@ -25,15 +31,20 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.padding(12)
-            if !outdated.isEmpty {
-                Divider()
-                itemList.padding(.vertical, 4)
+            header
+                .padding(.horizontal, PanelMetrics.content)
+                .padding(.top, 11)
+                .padding(.bottom, 9)
+            if !listed.isEmpty && !nothingTracked {
+                PanelSeparator()
+                itemList
             }
-            Divider()
-            actionButtons.padding(12)
-            Divider()
-            menuItems.padding(.vertical, 4)
+            PanelSeparator()
+            actions
+            PanelSeparator()
+            PanelRow(icon: "power", title: "退出 Xup", shortcut: "⌘Q") { NSApp.terminate(nil) }
+                .keyboardShortcut("q", modifiers: .command)
+                .padding(.bottom, 5)
         }
         .frame(width: 320)
         .ignoresSafeArea()
@@ -42,96 +53,102 @@ struct MenuBarPanel: View {
 
     // MARK: 摘要
 
-    @ViewBuilder private var header: some View {
+    private var header: some View {
         HStack(alignment: .top, spacing: 8) {
-            if isUpdating, let p = ui.progress(center: center) {
-                ProgressView().controlSize(.small).tint(.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("正在更新 \(p.current ?? "…") (\(min(p.done + 1, p.total))/\(p.total))").font(.headline)
-                    HStack(spacing: 0) {
-                        Text("\(p.done) 已完成").foregroundStyle(.secondary)
-                        if failedCount > 0 { Text(" · \(failedCount) 个失败").foregroundStyle(.red) }
-                    }.font(.caption)
-                    ProgressView(value: Double(p.done), total: Double(max(p.total, 1))).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                subtitle.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                if isUpdating, let p = ui.progress(center: center) {
+                    ProgressView(value: Double(p.done), total: Double(max(p.total, 1)))
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                        .padding(.top, 5)
                 }
-            } else if isUpdating {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(scheduler.isAutoUpdating ? "正在自动更新 \(center.items.first { center.updatingIDs.contains($0.id) }?.name ?? "")…" : "正在更新…").font(.headline)
-                    Text(XupFormat.lastChecked(center.lastChecked)).font(.caption).foregroundStyle(.secondary)
-                }
-            } else if center.isChecking {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("正在检查更新…").font(.headline)
-                    Text(checkingSources).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                refreshButton.disabled(true)
-            } else if nothingTracked {
-                Image(systemName: "checklist").foregroundStyle(.secondary).font(.title3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("还没有选择要跟踪的软件").font(.headline).foregroundStyle(.secondary)
-                    Text("打开 Xup 选择要检查更新的软件").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-            } else if !outdated.isEmpty {
-                Image(systemName: stagedCount > 0 ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
-                    .foregroundStyle(stagedCount > 0 ? .blue : .orange).font(.title3)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 0) {
-                        // §19.4：`1 个待安装 · 4 个可更新`
-                        Text((stagedCount > 0 ? "\(stagedCount) 个待安装 · " : "") + "\(outdated.count - stagedCount) 个可更新").font(.headline)
-                        if failedCount > 0 { Text(" · \(failedCount) 个失败").font(.caption).foregroundStyle(.red) }
-                    }
-                    Text(XupFormat.lastChecked(center.lastChecked)).font(.caption).foregroundStyle(.secondary)
-                    if pendingAuto > 0 {
-                        Text("\(pendingAuto) 项将在空闲时自动更新").font(.caption).foregroundStyle(.secondary)
-                    }
-                    lastUpdateLine
-                }
-                Spacer()
-                refreshButton
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 0) {
-                        Text(center.lastChecked == nil ? "尚未检查" : "全部已是最新").font(.headline)
-                        if failedCount > 0 { Text(" · \(failedCount) 个失败").font(.caption).foregroundStyle(.red) }
-                    }
-                    Text("\(center.items.count) 个条目 · \(XupFormat.lastChecked(center.lastChecked))")
-                        .font(.caption).foregroundStyle(.secondary)
-                    lastUpdateLine
-                }
-                Spacer()
-                refreshButton
+            }
+            Spacer(minLength: 0)
+            if center.isChecking || isUpdating {
+                ProgressView().controlSize(.small).frame(width: 22, height: 22)
+            } else if !nothingTracked {
+                HeaderIconButton(symbol: "arrow.clockwise", help: "检查更新 (⌘R)") { ui.check(center: center) }
+                    .keyboardShortcut("r", modifiers: .command)
             }
         }
     }
 
-    /// §18 摘要区第三行："上次更新 HH:mm · 成功 N / 失败 M"（当天统计）；点击打开主窗口的更新历史。
-    @ViewBuilder private var lastUpdateLine: some View {
+    private var title: String {
+        if isUpdating, let p = ui.progress(center: center) {
+            return "正在更新 \(p.current ?? "…") (\(min(p.done + 1, p.total))/\(p.total))"
+        }
+        if isUpdating {
+            let name = center.items.first { center.updatingIDs.contains($0.id) }?.name ?? ""
+            return scheduler.isAutoUpdating ? "正在自动更新 \(name)…" : "正在更新…"
+        }
+        if center.isChecking { return "正在检查更新…" }
+        if nothingTracked { return "还没有选择要跟踪的软件" }
+        if stagedCount + outdatedCount > 0 {
+            // §19.4：`1 个待安装 · 4 个可更新`
+            var parts: [String] = []
+            if stagedCount > 0 { parts.append("\(stagedCount) 个待安装") }
+            if outdatedCount > 0 { parts.append("\(outdatedCount) 个可更新") }
+            return parts.joined(separator: " · ")
+        }
+        return center.lastChecked == nil ? "尚未检查" : "全部已是最新"
+    }
+
+    /// 第二行：一行灰字，按状态拼接；失败数红色，"上次更新"可点开历史。
+    @ViewBuilder private var subtitle: some View {
+        if isUpdating, let p = ui.progress(center: center) {
+            HStack(spacing: 0) {
+                Text("\(p.done) 已完成")
+                failedSuffix
+            }
+        } else if isUpdating {
+            Text(checkedText)
+        } else if center.isChecking {
+            Text(checkingSources).truncationMode(.tail)
+        } else if nothingTracked {
+            Text("打开 Xup 选择要检查更新的软件")
+        } else if stagedCount + outdatedCount > 0 {
+            HStack(spacing: 0) {
+                Text(checkedText)
+                if pendingAuto > 0 { Text(" · \(pendingAuto) 项空闲时自动更新") }
+                failedSuffix
+            }
+        } else {
+            HStack(spacing: 0) {
+                Text(checkedText)
+                failedSuffix
+                lastUpdateLink
+            }
+        }
+    }
+
+    @ViewBuilder private var failedSuffix: some View {
+        if failedCount > 0 { Text(" · \(failedCount) 个失败").foregroundStyle(.red) }
+    }
+
+    /// "16:17 已检查"；不是今天时用相对日期"昨天 16:17 已检查"。
+    private var checkedText: String {
+        guard let date = center.lastChecked else { return "尚未检查" }
+        return Self.shortTime(date) + " 已检查"
+    }
+
+    /// §18：最近一次更新时间，点击打开主窗口的更新历史。
+    @ViewBuilder private var lastUpdateLink: some View {
         if let last = history.records.last {
-            let stats = UpdateHistory.dayStats(history.records)
-            let isToday = Calendar.current.isDateInToday(last.time)
             Button {
                 ui.sidebar = .history
                 openMain()
             } label: {
-                HStack(spacing: 0) {
-                    Text("上次更新 " + (isToday ? Self.hhmm.string(from: last.time) : XupFormat.relative.string(from: last.time)))
-                    if stats.ok + stats.failed > 0 {
-                        Text(" · 成功 \(stats.ok) / ")
-                        Text("失败 \(stats.failed)").foregroundStyle(stats.failed > 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
+                Text(" · 上次更新 " + Self.shortTime(last.time)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("查看更新历史")
         }
+    }
+
+    private static func shortTime(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date) ? hhmm.string(from: date) : XupFormat.relative.string(from: date)
     }
 
     private static let hhmm: DateFormatter = {
@@ -144,100 +161,54 @@ struct MenuBarPanel: View {
         ProviderKind.sidebarOrder.filter { !center.unavailable.contains($0) && !center.untrackedKinds.contains($0) }.map(\.title).joined(separator: "、")
     }
 
-    private var refreshButton: some View {
-        Button { ui.check(center: center) } label: {
-            Image(systemName: "arrow.clockwise")
-        }
-        .buttonStyle(.borderless)
-        .help("检查更新")
-    }
-
     // MARK: 条目
 
     private var itemList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(outdated.prefix(5)) { item in
-                Button {
-                    ui.reveal(item)
-                    openMain()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: item.kind.symbol).foregroundStyle(.secondary).frame(width: 16)
-                        Text(item.name).lineLimit(1)
-                        Spacer()
-                        if item.status.isStaged {
-                            // §19.4：待安装行尾是小号"安装并重启"按钮，不显示版本箭头。
-                            Button(item.appPath.map { AppRunningPolicy.isRunning(appPath: $0) } ?? false ? "安装并重启" : "安装") {
-                                ui.update(ids: [item.id], center: center)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-                            .disabled(isUpdating || center.isChecking)
-                        } else {
-                            HStack(spacing: 3) {
-                                Text(item.installed)
-                                Text("→")
-                                Text(item.latestText).fontWeight(.medium)
-                            }
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    .frame(height: 32)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PanelRowStyle())
-                .foregroundStyle(center.isChecking ? .secondary : .primary)
+            ForEach(listed.prefix(Self.maxRows)) { item in
+                PanelItemRow(
+                    item: item,
+                    isAuto: settings.policy(for: item) == .auto,
+                    isUpdatingItem: center.updatingIDs.contains(item.id) || item.status == .updating,
+                    busy: isBusy,
+                    dimmed: center.isChecking,
+                    open: {
+                        ui.reveal(item)
+                        openMain()
+                    },
+                    update: { ui.update(ids: [item.id], center: center) }
+                )
             }
-            if outdated.count > 5 {
-                Button {
+            if listed.count > Self.maxRows {
+                PanelRow(height: 22, action: {
                     ui.sidebar = .all
                     openMain()
-                } label: {
-                    Text("还有 \(outdated.count - 5) 项…")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 36).frame(height: 24)
-                        .contentShape(Rectangle())
+                }) { _ in
+                    Text("还有 \(listed.count - Self.maxRows) 项…")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .padding(.leading, PanelMetrics.iconWidth + PanelMetrics.iconGap)
                 }
-                .buttonStyle(PanelRowStyle())
             }
         }
+        .padding(.vertical, 4)
     }
 
-    // MARK: 按钮
+    // MARK: 操作
 
-    private var actionButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                openMain()
-            } label: {
-                Label("打开 Xup", systemImage: "macwindow").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-
-            if (!actionable.isEmpty || isUpdating) && !nothingTracked {
-                Button {
-                    ui.updateAll(center: center, kind: nil)
-                } label: {
-                    Label("全部更新", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(isUpdating || center.isChecking)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    // MARK: 菜单项
-
-    private var menuItems: some View {
+    private var actions: some View {
         VStack(spacing: 0) {
-            PanelMenuItem(title: "检查更新", shortcut: "⌘R") { ui.check(center: center) }
-                .disabled(center.isChecking || isUpdating || nothingTracked)
-                .keyboardShortcut("r", modifiers: .command)
-            PanelMenuItem(title: "退出 Xup", shortcut: "⌘Q") { NSApp.terminate(nil) }
-                .keyboardShortcut("q", modifiers: .command)
+            if (!actionable.isEmpty || isUpdating) && !nothingTracked {
+                PanelRow(action: { ui.updateAll(center: center, kind: nil) }) { _ in
+                    PanelRowLabel(icon: "arrow.down.circle", title: isUpdating ? "正在更新…" : "全部更新",
+                                  badge: isUpdating ? nil : "\(actionable.count)", shortcut: "⌘U", prominent: true)
+                }
+                .disabled(isBusy)
+                .keyboardShortcut("u", modifiers: .command)
+            }
+            PanelRow(icon: "macwindow", title: "打开 Xup…", shortcut: "⌘O") { openMain() }
+                .keyboardShortcut("o", modifiers: .command)
         }
+        .padding(.vertical, 4)
     }
 
     private func openMain() {
@@ -247,41 +218,189 @@ struct MenuBarPanel: View {
     }
 }
 
-/// 面板里的菜单式行：悬停高亮 accent。
-private struct PanelMenuItem: View {
-    let title: String
-    let shortcut: String
-    let action: () -> Void
+// MARK: - 度量
 
+/// 所有行共用：高亮块离面板边缘 `edge`，内容离面板边缘 `content`（= edge + 行内边距）。
+private enum PanelMetrics {
+    static let edge: CGFloat = 5
+    static let content: CGFloat = 14
+    static let iconWidth: CGFloat = 16
+    static let iconGap: CGFloat = 8
+    static let itemHeight: CGFloat = 28
+    static let menuHeight: CGFloat = 24
+}
+
+private struct PanelSeparator: View {
     var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(shortcut).foregroundStyle(.secondary).font(.caption)
-            }
-            .frame(height: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PanelRowStyle())
+        Divider().padding(.horizontal, PanelMetrics.content)
     }
 }
 
-/// 悬停高亮的行按钮样式。
-struct PanelRowStyle: ButtonStyle {
+// MARK: - 行
+
+/// 菜单式行：整行可点，悬停时圆角浅灰高亮（与 macOS 26 的 Wi-Fi / 蓝牙菜单一致）。
+/// `label` 收到当前是否悬停，用来在悬停时换出行内按钮。
+private struct PanelRow<Label: View>: View {
+    var height: CGFloat = PanelMetrics.menuHeight
+    let action: () -> Void
+    @ViewBuilder let label: (Bool) -> Label
+
     @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            label(hovering && isEnabled)
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+                .padding(.horizontal, PanelMetrics.content - PanelMetrics.edge)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelRowStyle(highlighted: hovering && isEnabled))
+        .padding(.horizontal, PanelMetrics.edge)
+        .onHover { hovering = $0 }
+    }
+}
+
+extension PanelRow where Label == PanelRowLabel {
+    init(icon: String, title: String, shortcut: String, action: @escaping () -> Void) {
+        self.action = action
+        self.label = { _ in PanelRowLabel(icon: icon, title: title, shortcut: shortcut) }
+    }
+}
+
+private struct PanelRowStyle: ButtonStyle {
+    let highlighted: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 8)
             .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(hovering && isEnabled ? Color.accentColor : .clear)
-                    .padding(.horizontal, 6)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (highlighted ? 0.08 : 0)))
             )
-            .foregroundStyle(hovering && isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)
-            .onHover { hovering = $0 }
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+/// 操作行内容：图标列 · 标题 · 可选计数 · 右侧快捷键。
+private struct PanelRowLabel: View {
+    let icon: String
+    let title: String
+    var badge: String? = nil
+    let shortcut: String
+    var prominent = false
+
+    var body: some View {
+        HStack(spacing: PanelMetrics.iconGap) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: prominent ? .semibold : .regular))
+                .foregroundStyle(prominent ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: PanelMetrics.iconWidth)
+            Text(title).font(.system(size: 13, weight: prominent ? .medium : .regular))
+            if let badge {
+                Text(badge)
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6).frame(height: 16)
+                    .background(Capsule().fill(.tint))
+            }
+            Spacer(minLength: 8)
+            Text(shortcut).font(.system(size: 12)).foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// 待更新条目行：图标 · 名称 ·（空闲自动标记）· 版本；悬停时版本换成"更新"按钮，
+/// 待安装始终显示"安装 / 安装并重启"（§19.4），更新中显示转圈。
+private struct PanelItemRow: View {
+    let item: UpdateItem
+    let isAuto: Bool
+    let isUpdatingItem: Bool
+    let busy: Bool
+    let dimmed: Bool
+    let open: () -> Void
+    let update: () -> Void
+
+    var body: some View {
+        PanelRow(height: PanelMetrics.itemHeight, action: open) { hovering in
+            HStack(spacing: PanelMetrics.iconGap) {
+                icon.frame(width: PanelMetrics.iconWidth, height: PanelMetrics.iconWidth)
+                Text(item.name).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                    .layoutPriority(1)
+                if isAuto && !item.status.isStaged {
+                    Image(systemName: "clock")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                        .help("空闲时自动更新")
+                }
+                Spacer(minLength: 8)
+                trailing(hovering: hovering)
+            }
+            .foregroundStyle(dimmed ? .secondary : .primary)
+        }
+        .help(item.name)
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let path = item.appPath, FileManager.default.fileExists(atPath: path) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().interpolation(.high)
+        } else {
+            Image(systemName: item.kind.symbol).font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func trailing(hovering: Bool) -> some View {
+        if isUpdatingItem {
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text("更新中").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        } else if item.status.isStaged {
+            let running = item.appPath.map { AppRunningPolicy.isRunning(appPath: $0) } ?? false
+            Button(running ? "安装并重启" : "安装", action: update)
+                .buttonStyle(.borderedProminent).controlSize(.small)
+                .disabled(busy)
+        } else if hovering && item.isActionable && !busy {
+            Button("更新", action: update)
+                .buttonStyle(.borderedProminent).controlSize(.small)
+        } else {
+            versions
+        }
+    }
+
+    private var versions: some View {
+        let installed = XupFormat.compactInstalled(item.installed)
+        return HStack(spacing: 4) {
+            Text(installed.version).foregroundStyle(.secondary)
+            if installed.extra > 0 {
+                Text("+\(installed.extra)").foregroundStyle(.tertiary)
+                    .help("另装有 \(installed.extra) 个旧版本：\(item.installed)")
+            }
+            Image(systemName: "arrow.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
+            Text(item.latestText).fontWeight(.medium)
+        }
+        .font(.system(size: 11)).monospacedDigit().lineLimit(1)
+        .fixedSize()
+    }
+}
+
+/// 摘要区右上角的圆形图标按钮，悬停时浅灰圆底。
+private struct HeaderIconButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .onHover { hovering = $0 }
     }
 }
