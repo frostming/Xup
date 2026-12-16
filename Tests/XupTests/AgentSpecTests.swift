@@ -23,6 +23,15 @@ final class AgentSpecTests: XCTestCase {
         XCTAssertEqual(agy?.updateCommand, ["agy", "update"])
     }
 
+    func testBuiltinPiDetectsAndUpdatesOfficialInstallation() throws {
+        let pi = try XCTUnwrap(spec(AgentSpec.builtin, "pi"))
+        XCTAssertEqual(pi.name, "Pi")
+        XCTAssertEqual(pi.npmPackage, "@earendil-works/pi-coding-agent")
+        XCTAssertEqual(pi.versionArgs ?? ["--version"], ["--version"])
+        XCTAssertEqual(pi.updateCommand, ["pi", "update"])
+        XCTAssertEqual(AgentProvider.managedBy(path: "/Users/someone/.pi/agent/bin/pi"), .native)
+    }
+
     func testDecodesGithubRepoFromAgentsJSON() throws {
         let json = #"[{"name": "Foo", "binary": "foo", "githubRepo": "owner/foo"}]"#
         let specs = try JSONDecoder().decode([AgentSpec].self, from: Data(json.utf8))
@@ -72,16 +81,16 @@ final class AgentSpecTests: XCTestCase {
 
     // MARK: 后来新增的内置 agent 进入已有的 agents.json
 
-    /// 旧版本生成的 agents.json 没有"已见过"记录：按最初那批内置 agent 算已见，只追加之后新增的（agy）。
+    /// 未记录已见内置项的旧配置，只追加最初那批之后新增且缺失的规则。
     func testLegacyFileGetsNewlyAddedBuiltins() {
-        let user = AgentSpec.builtin.filter { $0.binary != "agy" }
-        XCTAssertEqual(AgentSpec.unseenBuiltins(in: user, seen: nil).map(\.binary), ["agy"])
+        let user = AgentSpec.builtin.filter { AgentSpec.legacyBuiltinBinaries.contains($0.binary) }
+        XCTAssertEqual(AgentSpec.unseenBuiltins(in: user, seen: nil).map(\.binary), ["agy", "pi"])
     }
 
     /// 旧文件里用户删掉的最初内置 agent，仍然不会被加回来。
     func testLegacyRemovalsStayRemoved() {
         let user = [AgentSpec(name: "Claude Code", binary: "claude")]
-        XCTAssertEqual(AgentSpec.unseenBuiltins(in: user, seen: nil).map(\.binary), ["agy"])
+        XCTAssertEqual(AgentSpec.unseenBuiltins(in: user, seen: nil).map(\.binary), ["agy", "pi"])
     }
 
     /// 已经见过（追加过）的内置 agent，用户删掉后不再加回来。
@@ -93,14 +102,14 @@ final class AgentSpecTests: XCTestCase {
 
     /// 用户自己写了同名 binary 的 agent 时不重复追加。
     func testUserDefinedSameBinaryNotDuplicated() {
-        let user = [AgentSpec(name: "My agy", binary: "agy")]
+        let user = [AgentSpec(name: "My agy", binary: "agy"), AgentSpec(name: "My Pi", binary: "pi")]
         XCTAssertEqual(AgentSpec.unseenBuiltins(in: user, seen: nil), [])
     }
 
     // MARK: 加载 agents.json（AppSettings.loadAgentSpecs）
 
     @MainActor
-    private func makeSettings(agentsJSON: String?) throws -> (AppSettings, URL) {
+    private func makeSettings(agentsJSON: String?, seen: Set<String>? = nil) throws -> (AppSettings, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("xup-agents-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -110,6 +119,7 @@ final class AgentSpecTests: XCTestCase {
         let suite = "dev.fming.xup.tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        if let seen { defaults.set(seen.sorted(), forKey: "seenBuiltinAgents") }
         return (AppSettings(defaults: defaults, store: store), agentsURL)
     }
 
@@ -122,18 +132,20 @@ final class AgentSpecTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
-    /// 旧 agents.json（没有 agy）：加载后 agy 追加进文件；用户删掉后重新加载不再加回。
+    /// 已记录 Antigravity 的现有配置，加载时只追加 Pi 一次。
     @MainActor
     func testLoadAppendsNewBuiltinOnceThenRespectsRemoval() throws {
-        let legacy = #"[{"name": "Claude Code", "binary": "claude", "npmPackage": "@anthropic-ai/claude-code"}]"#
-        let (settings, url) = try makeSettings(agentsJSON: legacy)
+        let previous = #"[{"name": "Claude Code", "binary": "claude", "npmPackage": "@anthropic-ai/claude-code"}]"#
+        let seen = AgentSpec.legacyBuiltinBinaries.union(["agy"])
+        let (settings, url) = try makeSettings(agentsJSON: previous, seen: seen)
 
-        XCTAssertEqual(settings.loadAgentSpecs().map(\.binary), ["claude", "agy"])
+        XCTAssertEqual(settings.loadAgentSpecs().map(\.binary), ["claude", "pi"])
         let onDisk = try JSONDecoder().decode([AgentSpec].self, from: Data(contentsOf: url))
-        XCTAssertEqual(onDisk.map(\.binary), ["claude", "agy"])
+        XCTAssertEqual(onDisk.map(\.binary), ["claude", "pi"])
+        XCTAssertEqual(settings.loadAgentSpecs().map(\.binary), ["claude", "pi"])
         XCTAssertNil(settings.agentSpecsError)
 
-        try Data(legacy.utf8).write(to: url)  // 用户在 agents.json 里删掉 agy
+        try Data(previous.utf8).write(to: url)
         XCTAssertEqual(settings.loadAgentSpecs().map(\.binary), ["claude"])
     }
 

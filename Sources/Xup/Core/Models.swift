@@ -324,6 +324,7 @@ struct AgentSpec: Codable, Identifiable, Hashable {
         AgentSpec(name: "GitHub Copilot CLI", binary: "copilot", npmPackage: "@github/copilot"),
         AgentSpec(name: "Cursor Agent", binary: "cursor-agent", updateCommand: ["cursor-agent", "update"]),
         AgentSpec(name: "Antigravity CLI", binary: "agy", githubRepo: "google-antigravity/antigravity-cli", updateCommand: ["agy", "update"]),
+        AgentSpec(name: "Pi", binary: "pi", npmPackage: "@earendil-works/pi-coding-agent", updateCommand: ["pi", "update"]),
     ]
 
     /// 开始记录"已见过的内置 agent"之前的内置列表。没有记录的旧 agents.json 按这批算已见。
