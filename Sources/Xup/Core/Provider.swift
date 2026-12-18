@@ -4,7 +4,7 @@ typealias Logger = @Sendable (_ text: String, _ isError: Bool) -> Void
 
 /// 本机已安装、可供用户加入关注列表的条目（"选择软件" Sheet 使用）。
 /// `name` 即关注集合中保存的键（brew 为 token、npm/uv 为包名、agent 为 binary、
-/// skill 为 skill 名、plugin 为 "claude/<name@mkt>" 或 "codex/<name@mkt>"）。
+/// skill 为 skill 名、plugin 为 "claude/<name@mkt>" 或 "codex/<name@mkt>" 或 "pi/<source>"）。
 struct InstalledEntry: Identifiable, Hashable, Sendable {
     let name: String
     let detail: String?

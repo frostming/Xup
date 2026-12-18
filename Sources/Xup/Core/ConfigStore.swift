@@ -841,7 +841,7 @@ enum ConfigSchema {
         "plugin": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "插件键：\"claude/<name@marketplace>\" 或 \"codex/<name@marketplace>\"。Plugin keys."
+          "description": "插件键：\"claude/<name@marketplace>\" 或 \"codex/<name@marketplace>\"，Pi 扩展使用 pi/<source>。Plugin keys."
         }
       }
     },

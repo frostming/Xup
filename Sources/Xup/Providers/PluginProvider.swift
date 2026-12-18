@@ -1,11 +1,11 @@
 import Foundation
 
-/// Claude Code 与 Codex 的插件（marketplace 安装）。
-/// id 后缀 / 关注键："claude/<name@mkt>" 或 "codex/<name@mkt>"。
+/// Claude Code、Codex 的 marketplace 插件与 Pi 扩展。
+/// id 后缀 / 关注键："claude/<name@mkt>"、"codex/<name@mkt>" 或 "pi/<source>"。
 struct PluginProvider: UpdateProvider {
     let kind: ProviderKind = .plugin
 
-    enum Host: String, Sendable { case claude, codex }
+    enum Host: String, Sendable { case claude, codex, pi }
 
     struct Installed: Sendable {
         let host: Host
@@ -23,7 +23,7 @@ struct PluginProvider: UpdateProvider {
     private var hasClaude: Bool { Shell.which("claude") != nil }
     private var hasCodex: Bool { Shell.which("codex") != nil }
 
-    func isAvailable() -> Bool { hasClaude || hasCodex }
+    func isAvailable() -> Bool { hasClaude || hasCodex || PiExtensions.available }
 
     static func split(key: String) -> (Host, String)? {
         let parts = key.split(separator: "/", maxSplits: 1)
@@ -255,6 +255,7 @@ struct PluginProvider: UpdateProvider {
                 log("codex plugin list 失败，Codex 插件列表为空", true)
             }
         }
+        out += await PiExtensions.list(log: log).values.map { $0.entry }
         return out.sorted { $0.name < $1.name }
     }
 
@@ -265,9 +266,14 @@ struct PluginProvider: UpdateProvider {
         }
         var claudeSet: Set<String> = []
         var codexSet: Set<String> = []
+        var piSet: Set<String> = []
         for key in tracked {
             guard let (host, selector) = Self.split(key: key) else { continue }
-            if host == .claude { claudeSet.insert(selector) } else { codexSet.insert(selector) }
+            switch host {
+            case .claude: claudeSet.insert(selector)
+            case .codex: codexSet.insert(selector)
+            case .pi: piSet.insert(selector)
+            }
         }
         let claudeSelectors = claudeSet, codexSelectors = codexSet
         let claudeTargets = Self.readClaudeInstalled().filter { claudeSelectors.contains($0.selector) }
@@ -276,7 +282,8 @@ struct PluginProvider: UpdateProvider {
 
         async let c = checkClaude(claudeTargets, log: log)
         async let x = checkCodex(codexSelectors, log: log)
-        let items = (await c + x).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let pi = await PiExtensions.check(piSet, log: log)
+        let items = (await c + x + pi).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         log("插件: \(items.filter(\.status.isOutdated).count)/\(items.count) 个可更新", false)
         return items
     }
@@ -289,6 +296,8 @@ struct PluginProvider: UpdateProvider {
             let cmd = ["claude", "plugin", "update", "-y", selector]
             log("$ " + cmd.joined(separator: " "), false)
             try await Shell.runChecked(cmd, timeout: 600, onOutput: log)
+        case .pi:
+            try await PiExtensions.update(selector, log: log)
         case .codex:
             // `codex plugin add --help` 没有 --force/升级语义，不自动执行。
             throw ShellError.failed(item.name, 1, "Codex 暂无升级命令，请在终端执行 codex plugin add \(selector)")

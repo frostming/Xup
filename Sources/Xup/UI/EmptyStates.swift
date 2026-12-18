@@ -78,7 +78,7 @@ enum EmptyStates {
             case .agent: return "已知的 CLI agent"
             case .app: return "应用"
             case .skill: return settings.skillManager.requirement
-            case .plugin: return "claude 或 codex"
+            case .plugin: return "claude、codex 或 pi"
             }
         }
         private var docs: URL? {
@@ -179,7 +179,7 @@ enum EmptyStates {
             ContentUnavailableView {
                 Label("没有可用的更新来源", systemImage: "questionmark.folder")
             } description: {
-                Text("未检测到 Homebrew、npm、uv、skills CLI、Claude Code / Codex 或已知的 CLI agent。你仍可以在“应用”中添加 App。")
+                Text("未检测到 Homebrew、npm、uv、skills CLI、Claude Code / Codex / Pi 或已知的 CLI agent。你仍可以在“应用”中添加 App。")
             } actions: {
                 Button("添加应用…", action: addApps).buttonStyle(.bordered)
             }
