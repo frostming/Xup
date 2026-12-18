@@ -54,7 +54,7 @@ let usage = """
   --version / --help
 
 id 规则：homebrew:formula/<name>、homebrew:cask/<name>、npm:<pkg>、uv:<tool>、agent:<binary>、skill:<name>、
-        plugin:claude/<name@mkt>、app:<path>。关注列表（track）用 <kind>:<name>，homebrew 直接用 token。
+        plugin:claude/<name@mkt>、plugin:pi/npm:<pkg>、app:<path>。关注列表（track）用 <kind>:<name>，homebrew 直接用 token。
 环境变量：XUP_APP_PATH 指定要拉起的 Xup.app；XUP_SKILL_PATH 指定 SKILL.md。
 """
 

@@ -11,6 +11,7 @@ macOS 菜单栏常驻的统一更新器。只检查、只更新你**关注**（�
 | Skills（Vercel `skills` CLI） | `~/.agents/.skill-lock.json` + GitHub 该目录是否有新提交 | `npx skills update <name> -g -y` |
 | Skills（默认使用 skills CLI，可在设置里切换为 skm，按仓库关注） | `~/.config/skm/skills-lock.yaml`；在 skm 的本地克隆里 `git fetch`，看锁定 commit 之后有没有改动该仓库已安装 skill 目录的提交；本地目录与命令生成的 skill 不列出 | `skm update <该仓库的全部 skill>`（skm 一次 pull 整个仓库） |
 | 插件 | Claude Code：`installed_plugins.json` 对比 marketplace；Codex：`codex plugin list` | `claude plugin update -y <name@mkt>`；Codex 暂只检测 |
+| Pi Agent 扩展（插件） | 用户级 `pi list` 包与 `~/.pi/agent/extensions` | 未固定版本的 npm 和 Git 包使用 `pi update <source>`，本地扩展仅可关注 |
 | 应用（/Applications） | 手动配置来源 > Homebrew cask > Sparkle appcast > electron-updater (`app-update.yml`) > App Store(`mas`) > 由应用自更新 | cask：brew；Sparkle / electron / 自定义：下载 zip/dmg/tar，校验签名后原地替换，必要时请求管理员权限；每个应用可选"运行中处理方式"：自动退出并重新打开（默认）/ 等用户关闭后再更新（`restartAfterUpdate`） |
 
 手动来源支持：GitHub Releases（owner/repo，可选资源名通配）、Tauri 更新 JSON、electron-updater `latest-mac.yml`、Sparkle appcast。
@@ -79,7 +80,7 @@ xup history --tail 20 --failed --json     # 更新历史（时间、from→to、
 xup skill install                         # 安装 SKILL.md 到 ~/.agents/skills/xup 与 ~/.claude/skills/xup
 ```
 
-运行时命令通过 Unix socket `~/Library/Application Support/Xup/control.sock`（0600，每行一个 JSON 请求/响应）调用 App；App 未运行时 CLI 自动 `open -g` 拉起（`XUP_APP_PATH` 可指定）。条目 id 形如 `homebrew:formula/node`、`homebrew:cask/iina`、`npm:typescript`、`uv:nox`、`agent:claude`、`skill:<name>`、`plugin:claude/<name@mkt>`、`app:/Applications/Foo.app`。完整说明见 `Support/SKILL.md`。
+运行时命令通过 Unix socket `~/Library/Application Support/Xup/control.sock`（0600，每行一个 JSON 请求/响应）调用 App；App 未运行时 CLI 自动 `open -g` 拉起（`XUP_APP_PATH` 可指定）。条目 id 形如 `homebrew:formula/node`、`homebrew:cask/iina`、`npm:typescript`、`uv:nox`、`agent:claude`、`skill:<name>`、`plugin:claude/<name@mkt>`、`plugin:pi/npm:@org/example`、`plugin:pi/git:github.com/org/tools`、`app:/Applications/Foo.app`。完整说明见 `Support/SKILL.md`。
 
 ## 排查
 

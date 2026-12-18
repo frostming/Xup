@@ -301,7 +301,7 @@ extension ProviderKind {
         case .uv: return "uv tool"
         case .agent: return "agent"
         case .skill: return "skill"
-        case .plugin: return "Claude Code 与 Codex 插件"
+        case .plugin: return "Claude Code、Codex 插件与 Pi Agent 扩展"
         case .app: return "应用"
         }
     }
@@ -314,7 +314,7 @@ extension ProviderKind {
         case .uv: return "$ uv tool list"
         case .agent: return "$ which claude codex gemini …"
         case .skill: return "~/.agents/.skill-lock.json"
-        case .plugin: return "~/.claude/plugins · ~/.codex/plugins"
+        case .plugin: return "~/.claude/plugins · ~/.codex/plugins · ~/.pi/agent"
         case .app: return ""
         }
     }

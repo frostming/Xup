@@ -150,7 +150,7 @@ enum Shell {
     }
 
     @discardableResult
-    static func run(_ command: [String], timeout: TimeInterval = 1800,
+    static func run(_ command: [String], timeout: TimeInterval = 1800, directory: String? = nil,
                     onOutput: (@Sendable (String, Bool) -> Void)? = nil) async throws -> CommandResult {
         guard let exe = command.first else { throw ShellError.emptyCommand }
         guard let path = which(exe) else { throw ShellError.notFound(exe) }
@@ -158,6 +158,7 @@ enum Shell {
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<CommandResult, Error>) in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: path)
+            if let directory { p.currentDirectoryURL = URL(fileURLWithPath: directory) }
             p.arguments = Array(command.dropFirst())
             p.environment = environment
             p.standardInput = FileHandle.nullDevice
@@ -198,9 +199,9 @@ enum Shell {
 
     /// Runs and throws when the exit status is non-zero.
     @discardableResult
-    static func runChecked(_ command: [String], timeout: TimeInterval = 1800,
+    static func runChecked(_ command: [String], timeout: TimeInterval = 1800, directory: String? = nil,
                            onOutput: (@Sendable (String, Bool) -> Void)? = nil) async throws -> CommandResult {
-        let r = try await run(command, timeout: timeout, onOutput: onOutput)
+        let r = try await run(command, timeout: timeout, directory: directory, onOutput: onOutput)
         guard r.ok else { throw ShellError.failed(command.joined(separator: " "), r.status, r.stderr.isEmpty ? r.stdout : r.stderr) }
         return r
     }

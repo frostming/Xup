@@ -56,6 +56,7 @@ Xup 是菜单栏常驻的统一更新器，只检查/更新用户**关注**的�
 | agent | `agent:<binary>` | `agent:claude`（agents.json 中的 binary） |
 | skill | `skill:<name>`（skill.manager = skm 时为 `skill:<owner/repo>`） | `skill:ui-ux-pro-max`、`skill:mattpocock/skills` |
 | plugin | `plugin:claude/<name@marketplace>`、`plugin:codex/<name@marketplace>` | `plugin:claude/nowledge-mem@nowledge-community` |
+| plugin（Pi 扩展） | `plugin:pi/<source>` | `plugin:pi/npm:@org/example`、`plugin:pi/git:github.com/org/tools` |
 | app | `app:/Applications/Foo.app` | 不用 track；用 `xup apps add <path>` |
 
 `xup installed <kind> --json` 列出本机已安装、可加入关注的名称（即关注名），每项含 `name`、`version`、`tracked`、可选 `detail`。
