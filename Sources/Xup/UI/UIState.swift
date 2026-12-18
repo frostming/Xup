@@ -335,6 +335,16 @@ enum XupFormat {
         return f
     }()
 
+    /// 菜单栏面板的版本列：`installed` 可能是 "2.101.0, 2.103.3, 2.105.0"（Homebrew 多版本并存），
+    /// 只保留数值上最高的一个，其余计数。
+    static func compactInstalled(_ installed: String) -> (version: String, extra: Int) {
+        let parts = installed.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let highest = parts.max(by: { $0.compare($1, options: .numeric) == .orderedAscending }) else {
+            return (installed, 0)
+        }
+        return (highest, parts.count - 1)
+    }
+
     static func lastChecked(_ date: Date?) -> String {
         guard let date else { return "尚未检查" }
         return "上次检查 " + relative.string(from: date)
